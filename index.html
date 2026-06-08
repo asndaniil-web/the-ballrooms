@@ -45,7 +45,7 @@
   /* aim meter */
   #aimMeter { position:absolute; top:58%; left:50%; transform:translateX(-50%); width:340px; text-align:center; }
   #aimMeter .bar { position:relative; width:100%; height:20px; background:rgba(0,0,0,0.6); border:1px solid #999; box-shadow:0 0 12px #000; }
-  #aimSweet { position:absolute; top:0; height:100%; left:42%; width:16%; background:rgba(60,255,120,0.55); box-shadow:0 0 10px rgba(60,255,120,0.8) inset; }
+  #aimSweet { position:absolute; top:0; height:100%; left:35%; width:30%; background:rgba(60,255,120,0.55); box-shadow:0 0 10px rgba(60,255,120,0.8) inset; }
   #aimMarker { position:absolute; top:-5px; width:4px; height:30px; background:#fff; box-shadow:0 0 8px #fff; left:0%; }
   #aimMeter .lbl { margin-top:8px; font-size:14px; color:#dfe; text-shadow:0 0 8px #000; }
 
@@ -210,7 +210,7 @@ const CONF = {
   PLAYER_R: 0.45,
   WALK: 4.2,
   SPRINT: 8.2,
-  STAMINA_MAX: 135,
+  STAMINA_MAX: 170,
   STAMINA_DRAIN: 20,
   STAMINA_REGEN: 18,
   BASKETS_TO_WIN: 10,
@@ -219,7 +219,7 @@ const CONF = {
   BATTERY_COUNT: 6,
   LOCKER_COUNT: 14,
   HOOP_COUNT: 12,
-  SHOOT_RANGE: 7.5,        // must be this close to a hoop to shoot
+  SHOOT_RANGE: 9.5,        // must be this close to a hoop to shoot
   FLASH_DRAIN: 1.7,        // battery % per second while on (~60s per full charge)
   FLASH_REFILL: 75,        // % restored per battery pickup
   DUDU_WANDER: 4.4,
@@ -1084,7 +1084,7 @@ const projectiles = []; // {mesh, vel, alive, scored}
 const projGeo = new THREE.SphereGeometry(0.24, 14, 10);
 const GRAV = 18;
 let aiming=false, aimT=0, aimPos=0, aimHoop=null;
-const AIM_SWEET=0.5, AIM_SWEET_W=0.16, AIM_SPEED=1.55;
+const AIM_SWEET=0.5, AIM_SWEET_W=0.30, AIM_SPEED=1.05;
 
 addEventListener('mousedown', e=>{
   if (!running || !pointerLocked || e.button!==0 || hidden) return;
@@ -1281,11 +1281,9 @@ function update(dt, now){
   if (inExhaustFx){
     breathe(now);                                   // heavy panting
     if (breathGain) breathGain.gain.value = 1.0;
-    const pulse = 0.5 + 0.5*Math.sin(now*0.022);    // fast throb
-    const whiteBlip = Math.sin(now*0.05) > 0.85;    // brief white flashes
-    exhaustFx.style.background = whiteBlip ? '#ffffff'
-      : 'radial-gradient(ellipse at center, rgba(150,0,20,0) 28%, rgba(200,0,30,0.95) 100%)';
-    exhaustFx.style.opacity = whiteBlip ? '0.55' : String(0.45 + 0.45*pulse);
+    const pulse = 0.5 + 0.5*Math.sin(now*0.009);    // slow, gentle breath-rhythm throb
+    exhaustFx.style.background = 'radial-gradient(ellipse at center, rgba(120,0,18,0) 40%, rgba(150,0,22,0.7) 100%)';
+    exhaustFx.style.opacity = String(0.14 + 0.16*pulse); // soft red edge glow, no strobe
   } else {
     exhaustFx.style.opacity = '0';
   }
