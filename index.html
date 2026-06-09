@@ -210,9 +210,9 @@ const CONF = {
   PLAYER_R: 0.45,
   WALK: 4.2,
   SPRINT: 8.2,
-  STAMINA_MAX: 170,
-  STAMINA_DRAIN: 20,
-  STAMINA_REGEN: 18,
+  STAMINA_MAX: 230,
+  STAMINA_DRAIN: 16,
+  STAMINA_REGEN: 22,
   BASKETS_TO_WIN: 10,
   BALL_COUNT: 16,
   FOOD_COUNT: 7,
@@ -803,6 +803,38 @@ function spottedStinger(){
     g.gain.setValueAtTime(0.35,AC.currentTime); g.gain.exponentialRampToValueAtTime(0.001,AC.currentTime+0.6);
     o.connect(g); g.connect(master); o.start(); o.stop(AC.currentTime+0.6); }
 }
+// ---- WIN cinematic sounds ----
+function duduShout(){
+  if(!AC) return;
+  for (const f of [110,165,98]){
+    const o=AC.createOscillator(), g=AC.createGain();
+    o.type='sawtooth'; o.frequency.setValueAtTime(f,AC.currentTime);
+    o.frequency.exponentialRampToValueAtTime(f*1.9, AC.currentTime+0.5);
+    o.frequency.exponentialRampToValueAtTime(f*0.5, AC.currentTime+1.6);
+    g.gain.setValueAtTime(0.0,AC.currentTime); g.gain.linearRampToValueAtTime(0.4,AC.currentTime+0.12);
+    g.gain.setValueAtTime(0.4,AC.currentTime+1.0); g.gain.exponentialRampToValueAtTime(0.001,AC.currentTime+1.8);
+    o.connect(g); g.connect(master); o.start(); o.stop(AC.currentTime+1.9);
+  }
+  const buf=AC.createBuffer(1,Math.floor(AC.sampleRate*1.6),AC.sampleRate); const d=buf.getChannelData(0);
+  for(let i=0;i<d.length;i++){ d[i]=(Math.random()*2-1)*Math.min(1,(d.length-i)/d.length*1.5); }
+  const ns=AC.createBufferSource(); ns.buffer=buf; const f=AC.createBiquadFilter(); f.type='bandpass'; f.frequency.value=700; f.Q.value=1.2;
+  const g=AC.createGain(); g.gain.value=0.32; ns.connect(f); f.connect(g); g.connect(master); ns.start();
+}
+function duduDeath(){
+  if(!AC) return;
+  const o=AC.createOscillator(), g=AC.createGain();
+  o.type='sawtooth'; o.frequency.setValueAtTime(150,AC.currentTime); o.frequency.exponentialRampToValueAtTime(28,AC.currentTime+1.2);
+  g.gain.setValueAtTime(0.42,AC.currentTime); g.gain.exponentialRampToValueAtTime(0.001,AC.currentTime+1.3);
+  o.connect(g); g.connect(master); o.start(); o.stop(AC.currentTime+1.3);
+  setTimeout(()=>beep(48,0.4,'sine',0.5), 850); // thud as he sinks
+}
+function riseWhoosh(){
+  if(!AC) return;
+  const o=AC.createOscillator(), g=AC.createGain();
+  o.type='sine'; o.frequency.setValueAtTime(80,AC.currentTime); o.frequency.exponentialRampToValueAtTime(560,AC.currentTime+1.6);
+  g.gain.setValueAtTime(0.0,AC.currentTime); g.gain.linearRampToValueAtTime(0.22,AC.currentTime+0.3); g.gain.exponentialRampToValueAtTime(0.001,AC.currentTime+1.8);
+  o.connect(g); g.connect(master); o.start(); o.stop(AC.currentTime+1.9);
+}
 function beep(freq, dur, type='sine', vol=0.3){
   if(!AC) return;
   const o=AC.createOscillator(), g=AC.createGain();
@@ -1181,6 +1213,8 @@ function startGame(){
   player.pos.copy(cellCenter(0,0)); player.pos.y=CONF.PLAYER_H;
   player.yaw=Math.PI*1.25; player.pitch=0; player.vel.set(0,0,0);
   dudu.position.copy(cellCenter(N-1,N-1));
+  dudu.scale.setScalar(1); dudu.rotation.set(0,0,0); duduSprite.material.opacity=1;
+  winActive=false;
   duduState.mode='wander'; duduState.path=[]; duduState.speed=CONF.DUDU_WANDER;
   hidden=false; hiddenSpot=null; nearSpot=null; aiming=false; aimHoop=null;
   phantomState.active=false; phantom.visible=false; phantomMat.opacity=0;
@@ -1243,10 +1277,18 @@ function gameOver(){
   anim();
 }
 function winGame(){
+  if (winActive) return;
   running=false; document.exitPointerLock();
-  chimeUp(); setTimeout(chimeUp,200);
-  $('winStats').textContent = `Survived. Dudu never caught you.`;
-  winScreen.classList.remove('hidden'); hud.classList.add('hidden');
+  hud.classList.add('hidden');
+  // bring Dudu directly in front of you for his death throes
+  const fx=-Math.sin(player.yaw), fz=-Math.cos(player.yaw);
+  dudu.position.set(player.pos.x+fx*4.2, 0, player.pos.z+fz*4.2);
+  dudu.rotation.set(0, Math.atan2(player.pos.x-dudu.position.x, player.pos.z-dudu.position.z), 0);
+  dudu.scale.setScalar(1.0); duduSprite.material.opacity = 1;
+  flashlightOn=true; flashlight.intensity=FLASH_BASE;
+  buildIntro();                       // the bright court we rise back into
+  winActive=true; winStart=performance.now();
+  winShoutPlayed=winDeathPlayed=winRisePlayed=winChimed=false;
 }
 
 // =====================================================================
@@ -1670,6 +1712,66 @@ function finishIntro(){
 }
 addEventListener('keydown', e=>{ if (introActive && e.code==='Space') finishIntro(); });
 
+// =====================================================================
+//  WIN CINEMATIC — Dudu shouts & dies, then you rise back onto the court
+// =====================================================================
+let winActive=false, winStart=0, winShoutPlayed=false, winDeathPlayed=false, winRisePlayed=false, winChimed=false;
+const _winHead = new THREE.Vector3(), _winDir = new THREE.Vector3();
+function updateWinCine(t, now){
+  const A = 2.6; // length of the death scene
+  if (t < A){
+    // ----- Dudu shouts & dies, in the backrooms -----
+    if (!winShoutPlayed && t>0.05){ winShoutPlayed=true; duduShout(); toast("DUDU IS DYING"); }
+    let sh = (t<1.5) ? 0.10*(0.4+0.6*Math.abs(Math.sin(now*0.05))) : 0;
+    if (t<0.6){ const p=t/0.6; dudu.scale.setScalar(1.0+p*0.45); eyeLight.intensity=2+p*4; }
+    else if (t<1.5){
+      dudu.scale.setScalar(1.45); eyeLight.intensity=6;
+      flashEl.style.background='#a00'; flashEl.style.opacity=String(0.18+0.18*Math.abs(Math.sin(now*0.04)));
+      postMat.uniforms.intensity.value=1.0;
+    } else {
+      const p=(t-1.5)/(A-1.5);
+      if(!winDeathPlayed){ winDeathPlayed=true; duduDeath(); }
+      dudu.rotation.x = -p*1.4;             // topple backward
+      dudu.position.y = -p*4.0;             // sink into the floor
+      dudu.scale.setScalar(1.45-p*0.3);
+      duduSprite.material.opacity = Math.max(0, 1-p*1.2);
+      eyeLight.intensity = Math.max(0, 6*(1-p*1.5));
+      flashEl.style.background = (p>0.7)?'#fff':'#a00';
+      flashEl.style.opacity = (p>0.7) ? String(Math.min(1,(p-0.7)/0.3)) : '0.15';
+    }
+    // camera fixed at you, looking at Dudu, with shake
+    camera.position.set(player.pos.x+(Math.random()-0.5)*sh, player.pos.y+(Math.random()-0.5)*sh, player.pos.z+(Math.random()-0.5)*sh);
+    _winHead.copy(dudu.position); _winHead.y += 2.4*dudu.scale.x;
+    camera.fov=72; camera.updateProjectionMatrix();
+    camera.lookAt(_winHead);
+    // keep the flashlight on him
+    camera.getWorldDirection(_winDir);
+    flashlight.position.copy(camera.position).addScaledVector(_winDir,0.2);
+    flashlightTarget.position.copy(dudu.position).add(new THREE.Vector3(0,1.5,0));
+    flashlight.intensity = 8;
+    return false; // render backrooms + camcorder post
+  } else {
+    // ----- rise back up through the floor onto the bright court -----
+    const tb=t-A, dur=2.8, p=Math.min(1,tb/dur), e=1-Math.pow(1-p,3);
+    if(!winRisePlayed){ winRisePlayed=true; riseWhoosh(); flashEl.style.background='#fff'; flashEl.style.opacity='1'; postMat.uniforms.intensity.value=0; }
+    camera.fov = 100 - e*28; camera.updateProjectionMatrix();
+    camera.position.set(0, -7 + e*8.7, -4.4);   // -7 (under floor) -> ~1.7
+    camera.rotation.set((1-e)*0.7, 0, (1-e)*4.0, 'ZYX'); // spin/look-up settling to level
+    flashEl.style.opacity = String(Math.max(0, 1 - tb/0.7)); // fade the white reveal
+    if (p>=0.7 && !winChimed){ winChimed=true; chimeUp(); setTimeout(chimeUp,220); }
+    if (tb >= dur){ finishWin(); }
+    return true; // render the bright gym
+  }
+}
+function finishWin(){
+  winActive=false;
+  camera.fov=72; camera.rotation.set(0,0,0); camera.updateProjectionMatrix();
+  flashEl.style.opacity='0';
+  $('winStats').textContent = 'You clawed back up onto the court. Dudu is gone… for now.';
+  winScreen.classList.remove('hidden'); hud.classList.add('hidden');
+}
+addEventListener('keydown', e=>{ if (winActive && e.code==='Space') finishWin(); });
+
 function frame(){
   requestAnimationFrame(frame);
   const now = performance.now();
@@ -1681,6 +1783,18 @@ function frame(){
     updateIntro((now-introStart)/1000);
     renderer.setRenderTarget(null);
     renderer.render(introScene, camera);  // clean look (no camcorder yet)
+    return;
+  }
+
+  if (winActive){
+    const useGym = updateWinCine((now-winStart)/1000, now);
+    if (useGym){
+      renderer.setRenderTarget(null);
+      renderer.render(introScene, camera);            // back on the bright court
+    } else {
+      renderer.setRenderTarget(rt); renderer.render(scene, camera); renderer.setRenderTarget(null);
+      postMat.uniforms.tDiffuse.value = rt.texture; renderer.render(postScene, postCam); // death scene through the camcorder
+    }
     return;
   }
 
